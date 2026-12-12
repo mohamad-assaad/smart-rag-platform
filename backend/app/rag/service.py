@@ -1,6 +1,7 @@
 import hashlib
 import json
 import logging
+import os
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -8,7 +9,8 @@ from sqlalchemy.orm import Session
 
 from app.cache import redis_client
 from app.documents.service import get_document_by_id
-from app.models import Chunk, Customer, Document
+from app.global_limits import check_global_chunk_limit
+from app.models import Chunk, Customer, Document, User
 from app.rag.chunking import split_text_into_chunks
 from app.rag.llm import generate_llm_answer
 from app.rag.retrieval import calculate_keyword_score
@@ -27,6 +29,11 @@ from app.rag.vector_service import search_document_chunks_in_pgvector
 logger = logging.getLogger(__name__)
 
 SUPPORTED_SEARCH_MODES = {"keyword", "vector", "hybrid"}
+MAX_CHUNKS_PER_DOCUMENT = int(os.getenv("MAX_CHUNKS_PER_DOCUMENT", "200"))
+MAX_CHUNKS_PER_USER = int(os.getenv("MAX_CHUNKS_PER_USER", "1000"))
+
+if MAX_CHUNKS_PER_DOCUMENT <= 0 or MAX_CHUNKS_PER_USER <= 0:
+    raise ValueError("Chunk quotas must be positive.")
 
 
 def require_document_owner(db: Session, document_id: UUID, user_id: UUID) -> None:
@@ -40,6 +47,11 @@ def create_chunks_for_document(
     user_id: UUID,
 ) -> list[Chunk]:
     logger.info("Creating chunks for document_id=%s", document_id)
+
+    # Serialize chunk creation for the same account until commit/rollback.
+    user = db.query(User).filter(User.id == user_id).with_for_update().first()
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found.")
 
     document = get_document_by_id(
         db=db,
@@ -82,6 +94,28 @@ def create_chunks_for_document(
             status_code=400,
             detail="Document has no content to chunk.",
         )
+
+    if len(text_chunks) > MAX_CHUNKS_PER_DOCUMENT:
+        raise HTTPException(
+            status_code=403,
+            detail=f"Document exceeds the limit of {MAX_CHUNKS_PER_DOCUMENT} chunks.",
+        )
+
+    existing_count = (
+        db.query(Chunk)
+        .join(Document, Chunk.document_id == Document.id)
+        .join(Customer, Document.customer_id == Customer.id)
+        .filter(Customer.user_id == user_id)
+        .count()
+    )
+
+    if existing_count + len(text_chunks) > MAX_CHUNKS_PER_USER:
+        raise HTTPException(
+            status_code=403,
+            detail=f"Account chunk limit reached. Maximum {MAX_CHUNKS_PER_USER} chunks.",
+        )
+
+    check_global_chunk_limit(db=db, new_chunks=len(text_chunks))
 
     created_chunks: list[Chunk] = []
 

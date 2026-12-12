@@ -1,3 +1,5 @@
+
+import os
 import logging
 import math
 from uuid import UUID
@@ -7,7 +9,8 @@ from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
 from app.documents.service import get_document_by_id
-from app.models import Chunk, Customer, Document
+from app.global_limits import check_global_vector_limit
+from app.models import Chunk, Customer, Document, User
 from app.rag.embeddings import (
     EMBEDDING_DIMENSION,
     generate_embedding,
@@ -21,6 +24,10 @@ from app.rag.schemas import (
 logger = logging.getLogger(__name__)
 
 COLLECTION_NAME = "document_chunks"
+
+MAX_VECTORS_PER_USER = int(
+    os.getenv("MAX_VECTORS_PER_USER", "1000")
+)
 
 
 def validate_document_ownership(
@@ -63,6 +70,19 @@ def store_document_chunks_in_pgvector(
     user_id: UUID,
 ) -> dict:
 
+    user = (
+        db.query(User)
+        .filter(User.id == user_id)
+        .with_for_update()
+        .first()
+    )
+
+    if user is None:
+        raise HTTPException(
+            status_code=404,
+            detail="User not found.",
+        )
+
     validate_document_ownership(
         db=db,
         document_id=document_id,
@@ -96,10 +116,35 @@ def store_document_chunks_in_pgvector(
             ),
         )
 
-    vectors_stored = 0
+    existing_vector_count = (
+        db.query(Chunk)
+        .join(
+            Document,
+            Chunk.document_id == Document.id,
+        )
+        .join(
+            Customer,
+            Document.customer_id == Customer.id,
+        )
+        .filter(
+            Customer.user_id == user_id,
+            Chunk.embedding.isnot(None),
+        )
+        .count()
+    )
+
+    pending_chunks = [
+        chunk
+        for chunk in chunks
+        if chunk.embedding is None
+    ]
+
+    vectors_skipped = len(chunks) - len(pending_chunks)
+
+    prepared_vectors = []
 
     try:
-        for chunk in chunks:
+        for chunk in pending_chunks:
 
             embedding = generate_embedding(
                 chunk.content
@@ -108,14 +153,42 @@ def store_document_chunks_in_pgvector(
             validate_embedding(embedding)
 
             if not any(embedding):
-                chunk.embedding = None
                 continue
 
+            if (
+                existing_vector_count
+                + len(prepared_vectors)
+                >= MAX_VECTORS_PER_USER
+            ):
+                raise HTTPException(
+                    status_code=403,
+                    detail=(
+                        "Vector storage limit reached. "
+                        f"Maximum {MAX_VECTORS_PER_USER} "
+                        "vectors per account."
+                    ),
+                )
+
+            prepared_vectors.append(
+                (chunk, embedding)
+            )
+
+        vectors_stored = len(prepared_vectors)
+
+        if vectors_stored > 0:
+            check_global_vector_limit(
+                db=db,
+                new_vectors=vectors_stored,
+            )
+
+        for chunk, embedding in prepared_vectors:
             chunk.embedding = embedding
 
-            vectors_stored += 1
-
         db.commit()
+
+    except HTTPException:
+        db.rollback()
+        raise
 
     except Exception:
         db.rollback()
@@ -130,9 +203,10 @@ def store_document_chunks_in_pgvector(
         )
 
     logger.info(
-        "Stored vectors document_id=%s count=%s",
+        "Stored vectors document_id=%s count=%s skipped=%s",
         document_id,
         vectors_stored,
+        vectors_skipped,
     )
 
     return {
@@ -140,6 +214,11 @@ def store_document_chunks_in_pgvector(
         "collection": COLLECTION_NAME,
         "document_id": str(document_id),
         "vectors_stored": vectors_stored,
+        "vectors_skipped": vectors_skipped,
+        "total_user_vectors": (
+            existing_vector_count + vectors_stored
+        ),
+        "max_user_vectors": MAX_VECTORS_PER_USER,
     }
 
 

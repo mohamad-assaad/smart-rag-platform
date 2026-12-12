@@ -1,7 +1,9 @@
+
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from app.auth import get_current_user
 from app.database import get_db
@@ -12,6 +14,7 @@ from app.documents.service import (
     get_customer_documents,
 )
 from app.models import User
+from app.rate_limiter import check_rate_limit
 
 
 router = APIRouter(
@@ -19,6 +22,9 @@ router = APIRouter(
 )
 
 MAX_FILE_SIZE = 2 * 1024 * 1024
+
+DOCUMENT_RATE_LIMIT = 10
+DOCUMENT_RATE_WINDOW = 3600
 
 
 @router.post(
@@ -31,6 +37,13 @@ def create_document_endpoint(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    check_rate_limit(
+        action="create_document",
+        identifier=str(current_user.id),
+        limit=DOCUMENT_RATE_LIMIT,
+        window_seconds=DOCUMENT_RATE_WINDOW,
+    )
+
     if len(document_data.content.encode("utf-8")) > MAX_FILE_SIZE:
         raise HTTPException(
             status_code=413,
@@ -56,6 +69,14 @@ async def upload_document_endpoint(
     current_user: User = Depends(get_current_user),
 ):
     try:
+        await run_in_threadpool(
+            check_rate_limit,
+            action="create_document",
+            identifier=str(current_user.id),
+            limit=DOCUMENT_RATE_LIMIT,
+            window_seconds=DOCUMENT_RATE_WINDOW,
+        )
+
         customer = get_customer_by_id(
             db=db,
             customer_id=customer_id,

@@ -1,8 +1,9 @@
+
 import os
 from contextlib import asynccontextmanager
 
 from pydantic import BaseModel
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 
@@ -16,9 +17,11 @@ from app.auth import (
 from app.customers.router import router as customers_router
 from app.database import engine, get_db
 from app.documents.router import router as documents_router
+from app.global_limits import check_global_user_limit
 from app.integrations.router import router as integrations_router
 from app.models import User
 from app.rag.router import router as rag_router
+from app.rate_limiter import check_rate_limit
 from app.vector_store import (
     initialize_vector_store,
     ensure_vector_schema,
@@ -80,6 +83,13 @@ class LoginRequest(BaseModel):
     password: str
 
 
+def get_client_identifier(request: Request) -> str:
+    if request.client is not None:
+        return request.client.host
+
+    return "unknown"
+
+
 def serialize_user(user: User) -> dict:
     return {
         "id": str(user.id),
@@ -97,8 +107,18 @@ def serialize_user(user: User) -> dict:
 @app.post("/auth/register")
 def register_user(
     payload: RegisterRequest,
+    request: Request,
     db: Session = Depends(get_db),
 ):
+    client_ip = get_client_identifier(request)
+
+    check_rate_limit(
+        action="register",
+        identifier=client_ip,
+        limit=3,
+        window_seconds=3600,
+    )
+
     email = payload.email.strip().lower()
 
     if not email:
@@ -112,6 +132,10 @@ def register_user(
             status_code=400,
             detail="Password is required.",
         )
+
+    hashed_password = hash_password(payload.password)
+
+    check_global_user_limit(db)
 
     existing_user = (
         db.query(User)
@@ -128,7 +152,7 @@ def register_user(
     user = User(
         email=email,
         full_name=payload.full_name,
-        hashed_password=hash_password(payload.password),
+        hashed_password=hashed_password,
     )
 
     db.add(user)
@@ -141,8 +165,18 @@ def register_user(
 @app.post("/auth/login")
 def login_user(
     payload: LoginRequest,
+    request: Request,
     db: Session = Depends(get_db),
 ):
+    client_ip = get_client_identifier(request)
+
+    check_rate_limit(
+        action="login",
+        identifier=client_ip,
+        limit=10,
+        window_seconds=900,
+    )
+
     email = payload.email.strip().lower()
 
     user = (
