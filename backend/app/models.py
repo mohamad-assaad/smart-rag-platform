@@ -1,7 +1,16 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String, Text
+from pgvector.sqlalchemy import Vector
+from sqlalchemy import (
+    Boolean,
+    Column,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+)
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
 
@@ -42,6 +51,11 @@ class User(Base):
         nullable=False,
     )
 
+    customers = relationship(
+        "Customer",
+        back_populates="user",
+    )
+
 
 class Customer(Base):
     __tablename__ = "customers"
@@ -50,6 +64,12 @@ class Customer(Base):
         UUID(as_uuid=True),
         primary_key=True,
         default=uuid.uuid4,
+        index=True,
+    )
+    user_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id"),
+        nullable=False,
         index=True,
     )
     name = Column(
@@ -64,6 +84,11 @@ class Customer(Base):
         DateTime,
         default=datetime.utcnow,
         nullable=False,
+    )
+
+    user = relationship(
+        "User",
+        back_populates="customers",
     )
 
     documents = relationship(
@@ -136,6 +161,10 @@ class Chunk(Base):
     content = Column(
         Text,
         nullable=False,
+    )
+    embedding = Column(
+        Vector(1536),
+        nullable=True,
     )
     created_at = Column(
         DateTime,

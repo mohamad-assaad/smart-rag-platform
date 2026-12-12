@@ -67,73 +67,14 @@ type SearchOption = {
   section: ActiveSection;
 };
 
-type QuickQuestion = {
-  label: string;
-  question: string;
-  category: string;
-};
-
-const QUICK_QUESTIONS: QuickQuestion[] = [
-  {
-    label: "Customers from Qatar",
-    question: "Which customers are from Qatar?",
-    category: "Country",
-  },
-  {
-    label: "Customer from Lebanon",
-    question: "Which customer is from Lebanon?",
-    category: "Country",
-  },
-  {
-    label: "Blocked card complaints",
-    question: "Who has a blocked card complaint?",
-    category: "Complaint",
-  },
-  {
-    label: "Recent complaints",
-    question: "What are the recent complaints from customers?",
-    category: "Complaint",
-  },
-  {
-    label: "SMS consent",
-    question: "Which customers gave SMS consent?",
-    category: "Consent",
-  },
-  {
-    label: "Email consent",
-    question: "Which customers gave email consent?",
-    category: "Consent",
-  },
-  {
-    label: "Preferred channels",
-    question: "What are the preferred contact channels for customers?",
-    category: "Channel",
-  },
-  {
-    label: "Recent interactions",
-    question: "Which customers had the most recent interaction?",
-    category: "Activity",
-  },
-  {
-    label: "Summarize profiles",
-    question: "Summarize all Dynamics customer profiles.",
-    category: "Summary",
-  },
-  {
-    label: "Follow-up actions",
-    question: "What follow-up actions do you recommend for these customers?",
-    category: "Recommendation",
-  },
-];
-
 function App() {
   const [authMode, setAuthMode] = useState<AuthMode>("login");
   const [activeSection, setActiveSection] = useState<ActiveSection>("overview");
   const [searchQuery, setSearchQuery] = useState("");
 
-  const [email, setEmail] = useState("admin@example.com");
-  const [password, setPassword] = useState("admin12345");
-  const [fullName, setFullName] = useState("Admin User");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [fullName, setFullName] = useState("");
 
   const [token, setToken] = useState<string | null>(
     localStorage.getItem("access_token")
@@ -149,7 +90,7 @@ function App() {
   const [uploadedDocuments, setUploadedDocuments] = useState<DocumentItem[]>([]);
 
   const [selectedDocumentId, setSelectedDocumentId] = useState("");
-  const [question, setQuestion] = useState("Which customers are from Qatar?");
+  const [question, setQuestion] = useState("");
   const [answerResult, setAnswerResult] = useState<AnswerResponse | null>(null);
   const [showSources, setShowSources] = useState(false);
 
@@ -433,6 +374,7 @@ function App() {
     setShowSources(false);
     setSearchQuery("");
     setActiveSection("overview");
+    setPassword("");
     setMessage("Logged out.");
   }
 
@@ -669,7 +611,7 @@ function App() {
       });
 
       setSelectedDocumentId(dynamicsImport.document_id);
-      setQuestion("Which customers are from Qatar?");
+      setQuestion("");
       setAnswerMessage("");
       setDynamicsMessage(
         `Dynamics import complete. ${dynamicsImport.record_count} customer profiles are indexed and ready for Ask AI.`
@@ -1115,29 +1057,6 @@ function App() {
             rows={4}
           />
 
-          <div className="quick-questions-panel">
-            <div className="quick-questions-header">
-              <div>
-                <p className="eyebrow">Prompt suggestions</p>
-                <h3>Quick questions</h3>
-              </div>
-              <span>Built from Dynamics CRM fields</span>
-            </div>
-
-            <div className="quick-questions-grid">
-              {QUICK_QUESTIONS.map((prompt) => (
-                <button
-                  type="button"
-                  key={prompt.question}
-                  onClick={() => setQuestion(prompt.question)}
-                >
-                  <span>{prompt.category}</span>
-                  <strong>{prompt.label}</strong>
-                </button>
-              ))}
-            </div>
-          </div>
-
           <button
             className="primary-button"
             type="submit"
@@ -1259,7 +1178,7 @@ function App() {
                 <input
                   value={fullName}
                   onChange={(event) => setFullName(event.target.value)}
-                  placeholder="Admin User"
+                  placeholder="Your full name"
                 />
               </label>
             )}
@@ -1270,7 +1189,7 @@ function App() {
                 type="email"
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
-                placeholder="admin@example.com"
+                placeholder="you@example.com"
                 required
               />
             </label>
@@ -1281,7 +1200,7 @@ function App() {
                 type="password"
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
-                placeholder="admin12345"
+                placeholder="Enter your password"
                 required
               />
             </label>
