@@ -1,498 +1,243 @@
 # Smart RAG Platform
 
-Smart RAG Platform is a full-stack AI/RAG application that allows users to upload knowledge documents or import customer profile data from Dynamics 365 CRM, then ask AI-powered questions over the indexed data with source tracking.
+A full-stack customer knowledge and document intelligence platform that turns uploaded text into searchable knowledge, retrieves relevant passages, and returns answers with traceable sources. The project also includes an optional Microsoft Dynamics 365 / Dataverse connector.
 
-The project demonstrates a production-style architecture using a React frontend, FastAPI backend, PostgreSQL, Redis, Qdrant vector database, Docker Compose, JWT authentication, optional OpenAI integration, local fallback AI logic, and Microsoft Dynamics 365 / Dataverse integration.
+**[Live application](https://smart-rag-frontend.onrender.com/) | [API documentation](https://smart-rag-platform.onrender.com/docs) | [API health](https://smart-rag-platform.onrender.com/health) | [Cloud deployment branch](https://github.com/mohamad-assaad/smart-rag-platform/tree/cloud-deployment)**
 
----
+> Portfolio demo: use synthetic, non-confidential data only. The hosted version runs in local extractive mode, without a paid LLM API. Dynamics import is disabled in the public deployment. Cloud hosting is subject to provider free-tier limits and cold starts.
 
 ## Key Features
 
-* User authentication with JWT
-* Login and registration flow
-* Admin dashboard
-* Customer management page
-* Document management page
-* Knowledge document upload
-* Dynamics 365 CRM customer profile import
-* Dataverse Web API integration
-* Microsoft Entra ID App Registration authentication
-* RAG-ready document conversion
-* Text chunking for uploaded and imported knowledge
-* Vector embeddings stored in Qdrant
-* AI question answering over indexed knowledge
-* Source tracking for AI answers
-* Quick Questions / prompt suggestions
-* Local fallback AI when OpenAI is unavailable
-* Docker Compose development environment
-* Production-style separation of backend, frontend, database, cache, and vector store
+- React administrative workspace with customer management, document upload and question answering.
+- JWT authentication, bcrypt password hashing and user-scoped access to customer records, documents and chunks.
+- UTF-8 text ingestion, automatic chunking and embedding storage in PostgreSQL with pgvector.
+- Keyword, vector and hybrid retrieval, with source excerpts and relevance scores.
+- Local feature-hashing embeddings and extractive answers; optional OpenAI integration for configured environments.
+- Redis answer caching, API rate limiting and resource quotas.
+- Optional Dynamics 365 CRM import through Microsoft Entra ID and the Dataverse Web API.
+- Docker Compose local development and GitHub-triggered cloud deployments.
 
----
+## Technology Stack
 
-## Screenshots
+| Layer | Technology |
+| --- | --- |
+| Frontend | React, TypeScript, Vite, CSS |
+| Backend | Python, FastAPI, SQLAlchemy |
+| Database and vectors | PostgreSQL, pgvector |
+| Cache and rate limiting | Redis / Upstash |
+| Authentication | JWT, bcrypt |
+| Retrieval | Keyword scoring, cosine similarity, hybrid ranking |
+| Answer engine | Local extractive mode; optional OpenAI |
+| Enterprise integration | Dynamics 365, Dataverse Web API, Microsoft Entra ID |
+| Infrastructure | Docker Compose, Render, Neon, Upstash, GitHub |
 
-### Login and Authentication
+## Cloud Architecture
 
-![Login page](screenshots/01-login.png)
-
-The platform includes a clean login and registration experience backed by JWT authentication.
-
-### Admin Dashboard
-
-![Overview dashboard](screenshots/02-dashboard.png)
-
-The dashboard provides an enterprise-style workspace for managing customer intelligence, uploaded knowledge, Dynamics CRM imports, and AI answer activity.
-
-### Customer Management
-
-![Customers page](screenshots/02-customers.png)
-
-The Customers page demonstrates the admin interface for managing customer records inside the platform.
-
-### Upload Knowledge
-
-![Upload knowledge page](screenshots/04-upload-knowledge.png)
-
-Users can upload knowledge documents, which are processed into chunks and prepared for retrieval.
-
-### Dynamics 365 CRM Integration
-
-![Dynamics page](screenshots/03-dynamics.png)
-
-The Dynamics page connects the platform to Microsoft Dataverse through Microsoft Entra ID authentication and the Dataverse Web API.
-
-### Import from Dynamics
-
-![Dynamics import success](screenshots/04-dynamics-import-success.png)
-
-Dynamics customer profile records are imported, converted into RAG-ready text, chunked, embedded, and stored in Qdrant for semantic search.
-
-### Ask AI with Source Tracking
-
-![AI answer with sources](screenshots/06-ai-answer-sources.png)
-
-The Ask AI page answers questions over indexed documents and imported CRM data while showing the sources used to generate the response.
-
-### GitHub Repository
-
-![GitHub repository](screenshots/07-github-repo.png)
-
-The project is version-controlled with Git and published to GitHub as a portfolio-ready full-stack AI application.
-
----
-
-## Tech Stack
-
-### Frontend
-
-* React
-* TypeScript
-* Vite
-* CSS
-* Enterprise-style admin UI
-
-### Backend
-
-* FastAPI
-* Python
-* SQLAlchemy
-* JWT authentication
-* REST API architecture
-
-### Data and Infrastructure
-
-* PostgreSQL
-* Redis
-* Qdrant vector database
-* Docker Compose
-
-### AI and RAG
-
-* Document upload
-* Text chunking
-* Embeddings
-* Vector search
-* AI answer generation
-* Source tracking
-* Optional OpenAI API
-* Local fallback answer engine
-
-### CRM Integration
-
-* Dynamics 365 CRM
-* Microsoft Dataverse
-* Dataverse Web API
-* Microsoft Entra ID App Registration
-* OAuth client credentials flow
-
----
-
-## Architecture Overview
-
-The platform follows a full-stack architecture:
-
-```text
-React + TypeScript Frontend
-        |
-        v
-FastAPI Backend
-        |
-        +--> PostgreSQL
-        |       Users, customers, documents, chunks
-        |
-        +--> Redis
-        |       Production-style service architecture
-        |
-        +--> Qdrant
-        |       Vector storage and semantic retrieval
-        |
-        +--> OpenAI or Local Fallback AI
-        |       AI answer generation
-        |
-        +--> Dynamics 365 / Dataverse
-                CRM customer profile import
+```mermaid
+flowchart TD
+    U[User browser] --> F[React / Render Static Site]
+    F -->|HTTPS REST API / JWT| B[FastAPI / Render Web Service]
+    B --> P[(Neon PostgreSQL + pgvector)]
+    B --> R[(Upstash Redis)]
+    B --> L[Local extractive answer engine]
+    B -. Optional .-> O[OpenAI API]
+    B -. Optional .-> D[Dynamics 365 / Dataverse]
 ```
 
----
+The frontend and API are deployed separately on Render. Neon stores application records and embeddings; Upstash provides answer caching and request counters. The public demo does not require an OpenAI API key or CRM credentials.
 
-## RAG Pipeline
+## Retrieval Pipeline
 
-The RAG pipeline works as follows:
+1. Register or sign in and create a customer workspace.
+2. Upload a UTF-8 `.txt` knowledge document.
+3. The backend stores the document and splits its content into chunks.
+4. Each chunk receives a 1,536-dimensional embedding when applicable, stored in pgvector.
+5. Select an indexed document and enter a question.
+6. Keyword and/or vector retrieval identifies relevant chunks; hybrid mode combines their scores.
+7. The local answer engine extracts relevant passages from the retrieved content (or an optional configured LLM generates an answer).
+8. The frontend displays the answer and its supporting sources. Redis can cache responses for repeated questions.
 
-1. User uploads a knowledge document or imports customer profile data from Dynamics 365 CRM.
-2. Backend converts the content into clean RAG-ready text.
-3. Text is split into meaningful chunks.
-4. Chunks are stored in PostgreSQL.
-5. Embeddings are created for each chunk.
-6. Vectors are stored in Qdrant.
-7. User asks a question in the Ask AI page.
-8. Backend retrieves the most relevant chunks from Qdrant.
-9. AI generates an answer using the retrieved context.
-10. Frontend displays the answer with source tracking.
+### Try the demo
 
----
-
-## Dynamics 365 CRM Integration
-
-The platform includes a working Microsoft Dynamics 365 / Dataverse integration.
-
-The integration uses:
-
-* Microsoft Entra ID App Registration
-* Tenant ID
-* Client ID
-* Client Secret
-* Power Platform Application User
-* Dataverse Web API
-* OAuth access token flow
-
-CRM records are imported from a custom table and converted into RAG-ready customer profile text.
-
-### Dynamics Table
+Create a text file named `sample.txt` containing synthetic data:
 
 ```text
-Table logical name: new_customerprofile
-Entity set name: new_customerprofiles
+Customer: TechNova Solutions
+Subscription: Enterprise Plan
+Annual Contract Value: $24,000
+Renewal Date: March 15, 2027
+Support Level: Premium
 ```
 
-### CRM Fields Used
+Create a customer, upload and index the file, then select it in **Ask AI** and enter:
 
 ```text
-new_customername
-new_email
-new_phone
-new_country
-new_customersegment
-new_preferredchannel
-new_emailconsent
-new_smsconsent
-new_lastinteractiondate
-new_recentcomplaint
-new_interestarea
+What is the annual contract value?
 ```
 
-### Dynamics Import Flow
+The extractive response should include the relevant `$24,000` passage. Open **Show sources** to inspect the retrieved evidence. No fixed CRM-specific question list is required.
 
-1. Backend authenticates with Microsoft Entra ID.
-2. Backend receives an OAuth access token.
-3. Backend calls the Dataverse Web API.
-4. Customer profile records are retrieved from Dynamics 365.
-5. CRM JSON records are converted into readable RAG text.
-6. The imported CRM data is saved as:
+## Optional Dynamics 365 Integration
 
-```text
-dynamics_customer_profiles.txt
-```
+The connector is designed to authenticate using Microsoft Entra ID client credentials, retrieve customer profile records through the Dataverse Web API, convert CRM JSON into text, and index that text through the same retrieval pipeline.
 
-7. The backend chunks the document.
-8. Embeddings are created.
-9. Vectors are stored in Qdrant.
-10. The frontend automatically selects the imported document.
-11. The user can ask AI questions over CRM customer data.
+The original example uses a custom Customer Profile table. Configuration depends on the target Dataverse environment and application user permissions. Keep all credentials server-side; use environment variables and least-privilege access.
 
----
+**Public deployment:** `ENABLE_DYNAMICS_INTEGRATION=false`. The connector is retained for private, authorized environments. Do not enable it for unverified public accounts without reviewing authorization, quotas and data handling.
 
-## Example AI Questions
+## Security and Resource Controls
 
-The platform supports questions such as:
+The backend implements JWT authentication, ownership checks, configured CORS origins, Redis fixed-window request limits, and PostgreSQL-backed resource quotas. Transaction-scoped locks serialize relevant quota checks and writes on the protected creation paths.
 
-```text
-Which customers are from Qatar?
-```
+### Default request limits
 
-Expected answer:
+| Operation | Scope | Limit |
+| --- | --- | --- |
+| Registration | Client IP | 3/hour |
+| Login | Client IP | 10/15 minutes |
+| Customer creation | Account | 10/hour |
+| Document creation and upload (combined) | Account | 10/hour |
+| Chunk creation | Account | 10/hour |
+| Chunk reads | Account | 60/hour |
+| Vector indexing | Account | 10/hour |
+| Keyword and vector search (combined) | Account | 30/hour |
+| Ask AI | Account | 30/hour |
+| Ask AI | Platform | 500/24 hours |
 
-```text
-Ahmed Ali and Omar Hassan
-```
+Rate-limited endpoints return HTTP 429 when a request exceeds its counter, and HTTP 503 if the rate limiter cannot access Redis. Client-IP handling behind the hosted reverse proxy still needs verification.
 
-```text
-Which customers gave SMS consent?
-```
+### Default resource quotas
 
-Expected answer:
+| Resource | Per account | Platform |
+| --- | ---: | ---: |
+| Registered accounts | — | 100 |
+| Customers | 5 | 200 |
+| Documents | 10 | 300 |
+| Original document content | 10 MiB | 30 MiB |
+| Chunks | 1,000 | 5,000 |
+| Stored vectors | 1,000 | 5,000 |
 
-```text
-Ahmed Ali and Omar Hassan
-```
+Additional limits: 2 MiB per document and 200 chunks per document. Storage quotas count original text bytes, not total database disk usage. These controls reduce resource abuse but are not a guarantee against service exhaustion or charges. They are not a substitute for a security audit.
 
-```text
-Who has a blocked card complaint?
-```
+## Local Development
 
-```text
-Summarize all Dynamics customer profiles.
-```
+### Prerequisites
 
-```text
-Which customers are from Syria?
-```
+- Git
+- Docker Desktop or Docker Engine with Docker Compose
+- Node.js and npm compatible with the frontend dependencies
 
-```text
-Did Khaled give SMS consent?
-```
-
-The fallback AI logic also supports country-based questions, specific customer questions, consent questions, complaint questions, and summary-style prompts.
-
----
-
-## Local Development Setup
-
-### 1. Clone the repository
+### 1. Clone the cloud-ready branch
 
 ```bash
-git clone <your-repository-url>
+git clone -b cloud-deployment https://github.com/mohamad-assaad/smart-rag-platform.git
 cd smart-rag-platform
 ```
 
-### 2. Create the environment file
+### 2. Configure the environment
 
-Create a local `.env` file in the project root.
+Use the repository's `.env.example` as a starting point for a local root `.env` file. Set a strong random `JWT_SECRET_KEY` of at least 32 characters and configure the local database password and connection settings consistently with Docker Compose. Never commit real credentials.
 
-Do not commit this file.
+Relevant settings include:
 
-Example:
+| Variable | Purpose |
+| --- | --- |
+| `DATABASE_URL` | PostgreSQL connection string, using the psycopg driver when appropriate |
+| `REDIS_URL` | Redis connection string; use TLS (`rediss://`) for the hosted Redis instance |
+| `JWT_SECRET_KEY` | Server-only signing secret |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | JWT lifetime |
+| `CORS_ORIGINS` | Comma-separated allowed frontend origins |
+| `USE_OPENAI_EMBEDDINGS` | Set `false` for local embeddings |
+| `OPENAI_API_KEY` | Leave unset for local extractive mode |
+| `ENABLE_DYNAMICS_INTEGRATION` | Set `false` unless privately configuring the connector |
 
-```env
-POSTGRES_USER=postgres
-POSTGRES_PASSWORD=postgres
-POSTGRES_DB=smart_rag
-DATABASE_URL=postgresql://postgres:postgres@postgres:5432/smart_rag
+Set `VITE_API_BASE_URL=http://127.0.0.1:8000` in `frontend/.env` for local frontend development. Vite variables are public build-time configuration; never put secrets in them.
 
-JWT_SECRET_KEY=change-this-secret
-
-OPENAI_API_KEY=
-
-DYNAMICS_TENANT_ID=
-DYNAMICS_CLIENT_ID=
-DYNAMICS_CLIENT_SECRET=
-DYNAMICS_RESOURCE=https://your-org.crm4.dynamics.com
-```
-
-### 3. Start backend services
-
-From the project root:
+### 3. Start the backend services
 
 ```bash
-docker compose up --build
+docker compose up -d --build
 ```
 
-### 4. Start the frontend
+The Compose services are `api`, `postgres` and `redis`.
 
-Open a second terminal:
+### 4. Start the frontend
 
 ```bash
 cd frontend
 npm install
-npm run dev -- --force
+npm run dev
 ```
 
-### 5. Open the application
+Open [http://localhost:5173](http://localhost:5173). The API runs at [http://127.0.0.1:8000](http://127.0.0.1:8000), with Swagger at `/docs` and a health endpoint at `/health`.
+
+## API Overview
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| POST | `/auth/register` | Register an account |
+| POST | `/auth/login` | Obtain an access token |
+| GET | `/auth/me` | Retrieve current user |
+| GET / POST | `/customers` | List or create customers |
+| GET / POST | `/customers/{customer_id}/documents` | List or create documents |
+| POST | `/customers/{customer_id}/documents/upload` | Upload text file |
+| GET / POST | `/documents/{document_id}/chunks` | Read or create chunks |
+| POST | `/documents/{document_id}/vectors` | Index embeddings |
+| POST | `/rag/search` | Keyword retrieval |
+| POST | `/rag/vector-search` | Vector retrieval |
+| POST | `/rag/answer` | Retrieve context and answer |
+| GET | `/health` | API and vector-store readiness |
+
+Protected endpoints require a Bearer token. See Swagger for request and response schemas.
+
+## Repository Structure
 
 ```text
-http://localhost:5173/
+smart-rag-platform/
+├── backend/
+│   ├── app/
+│   │   ├── main.py
+│   │   ├── auth.py
+│   │   ├── database.py
+│   │   ├── models.py
+│   │   ├── cache.py
+│   │   ├── rate_limiter.py
+│   │   ├── global_limits.py
+│   │   ├── vector_store.py
+│   │   ├── customers/
+│   │   ├── documents/
+│   │   ├── rag/
+│   │   └── integrations/
+│   ├── Dockerfile
+│   └── requirements.txt
+├── frontend/
+│   └── src/
+│       ├── App.tsx
+│       ├── App.css
+│       └── index.css
+├── docker-compose.yml
+└── README.md
 ```
 
-### 6. Check backend health
+## Deployment and Validation Status
 
-```text
-http://127.0.0.1:8000/health
-```
+- Frontend and backend deployed on Render from `cloud-deployment`.
+- Cloud registration/login, customer creation, text upload, indexing and answer retrieval demonstrated before the latest security release.
+- Local access-isolation and cache behavior tested during development.
+- Local backend health and login rate limiting verified after adding security controls.
+- Security release `ba94c72` deployed successfully to Render; full cloud quota rejection, proxy behavior and post-release end-to-end security validation remain outstanding.
 
----
+## Current Limitations and Roadmap
 
-## Docker Services
-
-The local development environment uses Docker Compose for the backend infrastructure.
-
-Typical services include:
-
-* FastAPI backend
-* PostgreSQL database
-* Redis
-* Qdrant vector database
-
-Important Docker files:
-
-```text
-docker-compose.yml
-docker-compose.prod.yml
-frontend/Dockerfile
-backend/requirements.txt
-```
-
----
-
-## Environment and Security Notes
-
-Real secrets are stored only in the local root `.env` file.
-
-The `.env` file must not be committed.
-
-Safe environment variable usage in `docker-compose.yml` should look like this:
-
-```yaml
-DYNAMICS_TENANT_ID: ${DYNAMICS_TENANT_ID:-}
-DYNAMICS_CLIENT_ID: ${DYNAMICS_CLIENT_ID:-}
-DYNAMICS_CLIENT_SECRET: ${DYNAMICS_CLIENT_SECRET:-}
-```
-
-Security reminders:
-
-* Do not commit `.env`
-* Do not commit real client secrets
-* Do not commit access tokens
-* Do not expose Microsoft Entra secrets in screenshots
-* Rotate any secret that was accidentally exposed
-* Keep production credentials outside source control
-
----
-
-## Important Project Files
-
-### Frontend
-
-```text
-frontend/src/App.tsx
-frontend/src/App.css
-frontend/src/index.css
-```
-
-### Backend
-
-```text
-backend/app/main.py
-backend/app/auth.py
-backend/app/models.py
-backend/app/database.py
-backend/app/rag/chunking.py
-backend/app/rag/llm.py
-backend/app/rag/router.py
-backend/app/rag/service.py
-backend/app/rag/embeddings.py
-backend/app/integrations/dynamics.py
-backend/app/integrations/router.py
-backend/app/integrations/__init__.py
-```
-
-### Docker and Config
-
-```text
-docker-compose.yml
-docker-compose.prod.yml
-frontend/Dockerfile
-backend/requirements.txt
-```
-
----
-
-## Backend API Areas
-
-The FastAPI backend includes endpoints for:
-
-* Authentication
-* Customers
-* Documents
-* Uploads
-* RAG question answering
-* Dynamics CRM import
-* Health checks
-
-The backend can be extended with additional enterprise connectors, background jobs, observability, and deployment configuration.
-
----
-
-## Current Status
-
-Completed:
-
-* Full-stack application structure
-* React + TypeScript frontend
-* FastAPI backend
-* JWT authentication
-* PostgreSQL integration
-* Redis service
-* Qdrant vector database
-* Document upload flow
-* RAG chunking and retrieval
-* AI answer generation
-* Source tracking
-* Local fallback AI
-* Dynamics 365 CRM import
-* Dataverse Web API integration
-* Enterprise-style admin UI
-* Quick Questions for CRM data
-* Docker Compose setup
-* GitHub-ready screenshots
-
----
-
-## Future Improvements
-
-Potential next improvements:
-
-* Deploy backend and services to AWS
-* Deploy frontend to a static hosting service
-* Add CI/CD pipeline
-* Add automated tests
-* Add role-based access control
-* Add background workers for large imports
-* Add PDF and DOCX parsing
-* Add richer analytics dashboard
-* Add multi-tenant workspace support
-* Add production monitoring and logging
-* Add support for more CRM and enterprise knowledge connectors
-
----
+- The public answer engine extracts text rather than generating responses with a large language model. Local feature-hashing embeddings are not equivalent to learned semantic embeddings.
+- Text files only; PDF, DOCX and other formats are planned.
+- Uploaded document selection in the current frontend is session-based; persistent document discovery is a future improvement.
+- Free hosting may sleep during inactivity, causing slow initial requests.
+- Email verification, stronger anti-abuse controls, request-body limits, automated security tests and operational monitoring are future improvements.
+- Future enterprise features include background indexing, workspace roles and permissions, additional connectors and improved analytics.
 
 ## Project Purpose
 
-This project was built to demonstrate the ability to design, build, integrate, and ship a complete AI software product.
+Built by Mohamad Assaad as a portfolio and educational project to demonstrate full-stack engineering, document retrieval, vector databases, cloud deployment, API security controls and enterprise integration design.
 
-It combines full-stack development, cloud-ready architecture, enterprise CRM integration, authentication, vector search, retrieval-augmented generation, and practical AI user experience design.
-
----
-
-## License
-
-This project is for portfolio and educational purposes.
+This is a demonstration application, not a production-certified service. No open-source license is asserted by this README.
