@@ -72,9 +72,9 @@ function App() {
   const [activeSection, setActiveSection] = useState<ActiveSection>("overview");
   const [searchQuery, setSearchQuery] = useState("");
 
-  const [email, setEmail] = useState("admin@example.com");
-  const [password, setPassword] = useState("admin12345");
-  const [fullName, setFullName] = useState("Admin User");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [fullName, setFullName] = useState("");
 
   const [token, setToken] = useState<string | null>(
     localStorage.getItem("access_token")
@@ -374,6 +374,7 @@ function App() {
     setShowSources(false);
     setSearchQuery("");
     setActiveSection("overview");
+    setPassword("");
     setMessage("Logged out.");
   }
 
@@ -1177,7 +1178,7 @@ function App() {
                 <input
                   value={fullName}
                   onChange={(event) => setFullName(event.target.value)}
-                  placeholder="Admin User"
+                  placeholder="Your full name"
                 />
               </label>
             )}
@@ -1188,7 +1189,7 @@ function App() {
                 type="email"
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
-                placeholder="admin@example.com"
+                placeholder="you@example.com"
                 required
               />
             </label>
@@ -1199,7 +1200,7 @@ function App() {
                 type="password"
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
-                placeholder="admin12345"
+                placeholder="Enter your password"
                 required
               />
             </label>
