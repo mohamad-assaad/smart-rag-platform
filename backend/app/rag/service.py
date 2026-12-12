@@ -1,3 +1,4 @@
+import hashlib
 import json
 import logging
 from uuid import UUID
@@ -7,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.cache import redis_client
 from app.documents.service import get_document_by_id
-from app.models import Chunk
+from app.models import Chunk, Customer, Document
 from app.rag.chunking import split_text_into_chunks
 from app.rag.llm import generate_llm_answer
 from app.rag.retrieval import calculate_keyword_score
@@ -20,7 +21,7 @@ from app.rag.schemas import (
     VectorSearchRequest,
     VectorSearchResult,
 )
-from app.rag.vector_service import search_document_chunks_in_qdrant
+from app.rag.vector_service import search_document_chunks_in_pgvector
 
 
 logger = logging.getLogger(__name__)
@@ -28,15 +29,22 @@ logger = logging.getLogger(__name__)
 SUPPORTED_SEARCH_MODES = {"keyword", "vector", "hybrid"}
 
 
+def require_document_owner(db: Session, document_id: UUID, user_id: UUID) -> None:
+    if get_document_by_id(db=db, document_id=document_id, user_id=user_id) is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+
 def create_chunks_for_document(
     db: Session,
     document_id: UUID,
+    user_id: UUID,
 ) -> list[Chunk]:
     logger.info("Creating chunks for document_id=%s", document_id)
 
     document = get_document_by_id(
         db=db,
         document_id=document_id,
+        user_id=user_id,
     )
 
     if document is None:
@@ -49,7 +57,9 @@ def create_chunks_for_document(
 
     existing_chunks = (
         db.query(Chunk)
-        .filter(Chunk.document_id == document_id)
+        .join(Document, Chunk.document_id == Document.id)
+        .join(Customer, Document.customer_id == Customer.id)
+        .filter(Chunk.document_id == document_id, Customer.user_id == user_id)
         .order_by(Chunk.chunk_index.asc())
         .all()
     )
@@ -102,10 +112,14 @@ def create_chunks_for_document(
 def get_chunks_by_document(
     db: Session,
     document_id: UUID,
+    user_id: UUID,
 ) -> list[Chunk]:
+    require_document_owner(db, document_id, user_id)
     return (
         db.query(Chunk)
-        .filter(Chunk.document_id == document_id)
+        .join(Document, Chunk.document_id == Document.id)
+        .join(Customer, Document.customer_id == Customer.id)
+        .filter(Chunk.document_id == document_id, Customer.user_id == user_id)
         .order_by(Chunk.chunk_index.asc())
         .all()
     )
@@ -114,17 +128,18 @@ def get_chunks_by_document(
 def search_chunks(
     db: Session,
     search_request: SearchRequest,
+    user_id: UUID,
     top_k: int = 5,
 ) -> list[SearchResult]:
     logger.info(
-        "Running keyword search document_id=%s question=%s",
+        "Running keyword search document_id=%s",
         search_request.document_id,
-        search_request.question,
     )
 
     document_chunks = get_chunks_by_document(
         db=db,
         document_id=search_request.document_id,
+        user_id=user_id,
     )
 
     results: list[SearchResult] = []
@@ -176,14 +191,14 @@ def validate_search_mode(search_mode: str) -> str:
     return normalized_search_mode
 
 
-def build_answer_cache_key(answer_request: AnswerRequest) -> str:
-    normalized_question = answer_request.question.strip().lower()
+def build_answer_cache_key(answer_request: AnswerRequest, user_id: UUID) -> str:
+    question_hash = hashlib.sha256(answer_request.question.encode("utf-8")).hexdigest()
     search_mode = validate_search_mode(answer_request.search_mode)
 
     return (
-        f"rag_answer:{search_mode}:"
+        f"rag_answer:pgvector_v2:{user_id}:{search_mode}:"
         f"{answer_request.document_id}:"
-        f"{normalized_question}"
+        f"{question_hash}"
     )
 
 
@@ -215,7 +230,7 @@ def save_answer_to_cache(
             answer_response.model_dump_json(),
         )
 
-        logger.info("Saved answer to Redis cache key=%s", cache_key)
+        logger.info("Saved answer to Redis cache")
 
     except Exception:
         logger.exception("Failed to save answer to Redis cache")
@@ -227,7 +242,7 @@ def build_answer_from_sources(
     sources: list[AnswerSource],
 ) -> AnswerResponse:
     if not sources:
-        logger.info("No sources found for question=%s", question)
+        logger.info("No sources found")
 
         return AnswerResponse(
             question=question,
@@ -255,6 +270,7 @@ def build_answer_from_sources(
 def get_keyword_sources(
     db: Session,
     answer_request: AnswerRequest,
+    user_id: UUID,
     limit: int = 5,
 ) -> list[AnswerSource]:
     search_request = SearchRequest(
@@ -265,6 +281,7 @@ def get_keyword_sources(
     keyword_results = search_chunks(
         db=db,
         search_request=search_request,
+        user_id=user_id,
         top_k=limit,
     )
 
@@ -281,9 +298,12 @@ def get_keyword_sources(
 
 
 def get_vector_sources(
+    db: Session,
     answer_request: AnswerRequest,
+    user_id: UUID,
     limit: int = 5,
 ) -> list[AnswerSource]:
+    require_document_owner(db, answer_request.document_id, user_id)
     vector_search_request = VectorSearchRequest(
         document_id=answer_request.document_id,
         question=answer_request.question,
@@ -291,10 +311,16 @@ def get_vector_sources(
     )
 
     try:
-        vector_results: list[VectorSearchResult] = search_document_chunks_in_qdrant(
+        vector_results: list[VectorSearchResult] = search_document_chunks_in_pgvector(
             vector_search_request=vector_search_request,
+            user_id=user_id,
         )
 
+    except HTTPException as exc:
+        if exc.status_code in (401, 403, 404):
+            raise
+        logger.exception("Vector search failed")
+        return []
     except Exception:
         logger.exception(
             "Vector search failed document_id=%s",
@@ -365,10 +391,12 @@ def merge_hybrid_sources(
 def generate_answer_from_keyword_search(
     db: Session,
     answer_request: AnswerRequest,
+    user_id: UUID,
 ) -> AnswerResponse:
     sources = get_keyword_sources(
         db=db,
         answer_request=answer_request,
+        user_id=user_id,
         limit=3,
     )
 
@@ -379,10 +407,14 @@ def generate_answer_from_keyword_search(
 
 
 def generate_answer_from_vector_search(
+    db: Session,
     answer_request: AnswerRequest,
+    user_id: UUID,
 ) -> AnswerResponse:
     sources = get_vector_sources(
+        db=db,
         answer_request=answer_request,
+        user_id=user_id,
         limit=3,
     )
 
@@ -391,7 +423,7 @@ def generate_answer_from_vector_search(
             question=answer_request.question,
             answer=(
                 "I could not find relevant information in the vector store. "
-                "Make sure chunks were created and vectors were stored in Qdrant."
+                "Make sure chunks were created and vectors were stored in PostgreSQL (pgvector)."
             ),
             sources=[],
         )
@@ -405,15 +437,19 @@ def generate_answer_from_vector_search(
 def generate_answer_from_hybrid_search(
     db: Session,
     answer_request: AnswerRequest,
+    user_id: UUID,
 ) -> AnswerResponse:
     keyword_sources = get_keyword_sources(
         db=db,
         answer_request=answer_request,
+        user_id=user_id,
         limit=5,
     )
 
     vector_sources = get_vector_sources(
+        db=db,
         answer_request=answer_request,
+        user_id=user_id,
         limit=5,
     )
 
@@ -432,17 +468,18 @@ def generate_answer_from_hybrid_search(
 def generate_answer(
     db: Session,
     answer_request: AnswerRequest,
+    user_id: UUID,
 ) -> AnswerResponse:
+    require_document_owner(db, answer_request.document_id, user_id)
     search_mode = validate_search_mode(answer_request.search_mode)
 
     logger.info(
-        "Generating answer document_id=%s search_mode=%s question=%s",
+        "Generating answer document_id=%s search_mode=%s",
         answer_request.document_id,
         search_mode,
-        answer_request.question,
     )
 
-    cache_key = build_answer_cache_key(answer_request)
+    cache_key = build_answer_cache_key(answer_request, user_id)
 
     cached_answer = get_cached_answer(cache_key)
 
@@ -460,17 +497,21 @@ def generate_answer(
         answer_response = generate_answer_from_keyword_search(
             db=db,
             answer_request=answer_request,
+            user_id=user_id,
         )
 
     elif search_mode == "vector":
         answer_response = generate_answer_from_vector_search(
+            db=db,
             answer_request=answer_request,
+            user_id=user_id,
         )
 
     else:
         answer_response = generate_answer_from_hybrid_search(
             db=db,
             answer_request=answer_request,
+            user_id=user_id,
         )
 
     save_answer_to_cache(

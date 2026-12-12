@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: postgres:16
+    image: pgvector/pgvector:pg16
     container_name: smart-rag-postgres
     environment:
       POSTGRES_DB: smart_rag
@@ -9,21 +9,23 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d smart_rag"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
   redis:
     image: redis:7
     container_name: smart-rag-redis
     ports:
-      - "6379:6379"
-
-  qdrant:
-    image: qdrant/qdrant:latest
-    container_name: smart-rag-qdrant
-    volumes:
-      - qdrant_data:/qdrant/storage
-    ports:
-      - "6333:6333"
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
   api:
     build:
@@ -32,27 +34,33 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://postgres:postgres@postgres:5432/smart_rag
       REDIS_URL: redis://redis:6379/0
-      QDRANT_URL: http://qdrant:6333
 
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-change-this-secret-in-production}
       JWT_ALGORITHM: HS256
       ACCESS_TOKEN_EXPIRE_MINUTES: 1440
 
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      USE_OPENAI_EMBEDDINGS: "false"
+      OPENAI_API_KEY: ""
       OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
+      OPENAI_EMBEDDING_MODEL: text-embedding-3-small
+
+      CORS_ORIGINS: http://localhost:5173,http://127.0.0.1:5173
 
       DYNAMICS_TENANT_ID: ${DYNAMICS_TENANT_ID:-}
       DYNAMICS_CLIENT_ID: ${DYNAMICS_CLIENT_ID:-}
       DYNAMICS_CLIENT_SECRET: ${DYNAMICS_CLIENT_SECRET:-}
-      DYNAMICS_RESOURCE_URL: ${DYNAMICS_RESOURCE_URL:-https://org62f5e36c.crm4.dynamics.com}
+      DYNAMICS_RESOURCE_URL: ${DYNAMICS_RESOURCE_URL:-}
       DYNAMICS_API_VERSION: ${DYNAMICS_API_VERSION:-v9.2}
       DYNAMICS_CUSTOMER_TABLE: ${DYNAMICS_CUSTOMER_TABLE:-new_customerprofile}
+
     depends_on:
-      - postgres
-      - redis
-      - qdrant
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
 
 volumes:
   postgres_data:

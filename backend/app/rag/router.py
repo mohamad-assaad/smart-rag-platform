@@ -22,8 +22,8 @@ from app.rag.service import (
     search_chunks,
 )
 from app.rag.vector_service import (
-    search_document_chunks_in_qdrant,
-    store_document_chunks_in_qdrant,
+    search_document_chunks_in_pgvector,
+    store_document_chunks_in_pgvector,
 )
 
 
@@ -44,6 +44,7 @@ def create_chunks_endpoint(
     return create_chunks_for_document(
         db=db,
         document_id=document_id,
+        user_id=current_user.id,
     )
 
 
@@ -59,6 +60,7 @@ def get_chunks_endpoint(
     return get_chunks_by_document(
         db=db,
         document_id=document_id,
+        user_id=current_user.id,
     )
 
 
@@ -70,9 +72,10 @@ def store_vectors_endpoint(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    return store_document_chunks_in_qdrant(
+    return store_document_chunks_in_pgvector(
         db=db,
         document_id=document_id,
+        user_id=current_user.id,
     )
 
 
@@ -88,6 +91,7 @@ def search_chunks_endpoint(
     return search_chunks(
         db=db,
         search_request=search_request,
+        user_id=current_user.id,
     )
 
 
@@ -99,8 +103,9 @@ def vector_search_chunks_endpoint(
     vector_search_request: VectorSearchRequest,
     current_user: User = Depends(get_current_user),
 ):
-    return search_document_chunks_in_qdrant(
+    return search_document_chunks_in_pgvector(
         vector_search_request=vector_search_request,
+        user_id=current_user.id,
     )
 
 
@@ -116,4 +121,5 @@ def answer_question_endpoint(
     return generate_answer(
         db=db,
         answer_request=answer_request,
+        user_id=current_user.id,
     )

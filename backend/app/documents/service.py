@@ -5,17 +5,19 @@ from sqlalchemy.orm import Session
 
 from app.customers.service import get_customer_by_id
 from app.documents.schemas import DocumentCreate
-from app.models import Document
-
+from app.models import Customer, Document
 
 def create_document_for_customer(
     db: Session,
     customer_id: UUID,
     document_data: DocumentCreate,
+    user_id: UUID,
 ) -> Document:
+
     customer = get_customer_by_id(
         db=db,
         customer_id=customer_id,
+        user_id=user_id,
     )
 
     if customer is None:
@@ -36,14 +38,16 @@ def create_document_for_customer(
 
     return document
 
-
 def get_customer_documents(
     db: Session,
     customer_id: UUID,
+    user_id: UUID,
 ) -> list[Document]:
+
     customer = get_customer_by_id(
         db=db,
         customer_id=customer_id,
+        user_id=user_id,
     )
 
     if customer is None:
@@ -54,18 +58,33 @@ def get_customer_documents(
 
     return (
         db.query(Document)
-        .filter(Document.customer_id == customer_id)
+        .join(
+            Customer,
+            Document.customer_id == Customer.id,
+        )
+        .filter(
+            Document.customer_id == customer_id,
+            Customer.user_id == user_id,
+        )
         .order_by(Document.created_at.desc())
         .all()
     )
 
-
 def get_document_by_id(
     db: Session,
     document_id: UUID,
+    user_id: UUID,
 ) -> Document | None:
+
     return (
         db.query(Document)
-        .filter(Document.id == document_id)
+        .join(
+            Customer,
+            Document.customer_id == Customer.id,
+        )
+        .filter(
+            Document.id == document_id,
+            Customer.user_id == user_id,
+        )
         .first()
     )

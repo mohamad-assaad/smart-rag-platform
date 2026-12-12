@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.auth import get_current_user
 from app.database import get_db
+from app.customers.service import get_customer_by_id
 from app.documents.schemas import DocumentCreate, DocumentResponse
 from app.documents.service import (
     create_document_for_customer,
@@ -17,6 +18,8 @@ router = APIRouter(
     tags=["Documents"],
 )
 
+MAX_FILE_SIZE = 2 * 1024 * 1024
+
 
 @router.post(
     "/customers/{customer_id}/documents",
@@ -28,10 +31,17 @@ def create_document_endpoint(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    if len(document_data.content.encode("utf-8")) > MAX_FILE_SIZE:
+        raise HTTPException(
+            status_code=413,
+            detail="Document exceeds the 2 MB limit.",
+        )
+
     return create_document_for_customer(
         db=db,
         customer_id=customer_id,
         document_data=document_data,
+        user_id=current_user.id,
     )
 
 
@@ -45,44 +55,74 @@ async def upload_document_endpoint(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    if not file.filename:
-        raise HTTPException(
-            status_code=400,
-            detail="Uploaded file must have a filename.",
-        )
-
-    if not file.filename.endswith(".txt"):
-        raise HTTPException(
-            status_code=400,
-            detail="Only .txt files are supported right now.",
-        )
-
-    file_bytes = await file.read()
-
-    if not file_bytes:
-        raise HTTPException(
-            status_code=400,
-            detail="Uploaded file is empty.",
-        )
-
     try:
-        content = file_bytes.decode("utf-8")
-    except UnicodeDecodeError:
-        raise HTTPException(
-            status_code=400,
-            detail="File must be valid UTF-8 text.",
+        customer = get_customer_by_id(
+            db=db,
+            customer_id=customer_id,
+            user_id=current_user.id,
         )
 
-    document_data = DocumentCreate(
-        file_name=file.filename,
-        content=content,
-    )
+        if customer is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Customer not found.",
+            )
 
-    return create_document_for_customer(
-        db=db,
-        customer_id=customer_id,
-        document_data=document_data,
-    )
+        if not file.filename:
+            raise HTTPException(
+                status_code=400,
+                detail="Uploaded file must have a filename.",
+            )
+
+        if not file.filename.lower().endswith(".txt"):
+            raise HTTPException(
+                status_code=400,
+                detail="Only .txt files are supported.",
+            )
+
+        file_bytes = await file.read(MAX_FILE_SIZE + 1)
+
+        if len(file_bytes) > MAX_FILE_SIZE:
+            raise HTTPException(
+                status_code=413,
+                detail="File exceeds the 2 MB limit.",
+            )
+
+        if not file_bytes:
+            raise HTTPException(
+                status_code=400,
+                detail="Uploaded file is empty.",
+            )
+
+        try:
+            content = file_bytes.decode("utf-8")
+
+        except UnicodeDecodeError:
+            raise HTTPException(
+                status_code=400,
+                detail="File must be valid UTF-8 text.",
+            )
+
+        if not content.strip():
+            raise HTTPException(
+                status_code=400,
+                detail="Document content is empty.",
+            )
+
+        document_data = DocumentCreate(
+            file_name=file.filename,
+            content=content,
+        )
+
+        return create_document_for_customer(
+            db=db,
+            customer_id=customer_id,
+            document_data=document_data,
+            user_id=current_user.id,
+        )
+
+    finally:
+        await file.close()
 
 
 @router.get(
@@ -97,4 +137,5 @@ def get_customer_documents_endpoint(
     return get_customer_documents(
         db=db,
         customer_id=customer_id,
+        user_id=current_user.id,
     )

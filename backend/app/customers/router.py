@@ -25,6 +25,7 @@ def create_customer_endpoint(
     return create_customer(
         db=db,
         customer_data=customer_data,
+        user_id=current_user.id,
     )
 
 
@@ -36,4 +37,7 @@ def get_customers_endpoint(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    return get_customers(db=db)
+    return get_customers(
+        db=db,
+        user_id=current_user.id,
+    )
